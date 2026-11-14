@@ -4,55 +4,61 @@
 
 ## Stack
 
-- Frontend: Next.js App Router, React, TypeScript, Tailwind CSS, TanStack Query, Zustand
-- Backend: NestJS REST, Prisma ORM, PostgreSQL, class-validator, Passport JWT, bcrypt
-- Thanh toán: Mock Payment Service (ví/thẻ)
-- DevOps: Docker Compose, npm workspaces
+- Frontend: Next.js 15 App Router, React 19, TypeScript, Tailwind CSS, TanStack Query, Zustand
+- Backend: NestJS 11 REST, Prisma 6 ORM, PostgreSQL 16, class-validator, Passport JWT, bcrypt
+- Thanh toán: VNPay Sandbox v2.1.0 (HMAC-SHA512) + Mock Payment Gateway (cho automated test)
+- DevOps: Docker Compose, npm workspaces, GitHub Actions (CI/CD)
 
 ## Cấu trúc
 
 ```text
-BrewLite/
-├─ frontend/                  # Next.js UI
-├─ backend/                   # NestJS REST API
-│  ├─ prisma/                 # schema và seed
+BrewLite/                        # npm workspaces monorepo (frontend, backend)
+├─ frontend/                     # @brewlite/frontend — Next.js 15 (App Router)
+│  ├─ e2e/                       # Playwright tests (checkout, demo-recording)
+│  ├─ public/                    # static assets + service worker (sw.js)
 │  └─ src/
-│     ├─ auth/                # AuthModule: Đăng ký, đăng nhập & JWT
-│     │  ├─ dto/              # Data Transfer Objects (RegisterDto)
-│     │  ├─ auth.controller.ts
-│     │  ├─ auth.service.ts
-│     │  └─ auth.module.ts
-│     ├─ common/              # Global filters, pipes, interceptors
-│     │  └─ filters/
-│     │     └─ http-exception.filter.ts
-│     ├─ pricing/             # PricingService & logic tính giá
-│     ├─ prisma/              # PrismaService & PrismaModule
-│     ├─ products/            # ProductsModule & catalog API
-│     ├─ app.controller.ts
-│     ├─ app.module.ts
-│     └─ main.ts
-├─ docs/                      # Tài liệu kỹ thuật
-│  ├─ architecture.md         # Kiến trúc 3 lớp, ADR & thiết kế module
-│  ├─ erd/                    # Sơ đồ CSDL, DBML & ERD
-│  └─ ui/                     # Thiết kế giao diện & luồng UI
-├─ docker-compose.yml          # production: PostgreSQL + backend + frontend
-├─ docker-compose.dev.yml      # dev: PostgreSQL 16 với credentials từ Neon.tech
-├─ .env.dev                    # credentials dev (git-ignored)
-├─ package.json                # scripts dùng chung
+│     ├─ app/                    # routes: /menu, /products/[id], /cart, /checkout, /orders, /orders/vnpay-return, /barista, /login, /register
+│     ├─ components/             # Button, Input, Header, SizeSelector, ToppingSelector, StatusBadge, product/*
+│     ├─ store/                  # Zustand: auth (persist + cookie mirror), cart
+│     ├─ lib/                    # api.ts, types.ts, pricing.ts, format.ts, auth-schemas.ts, menu-query.ts
+│     └─ middleware.ts           # route guard (/checkout/:path*)
+├─ backend/                      # @brewlite/backend — NestJS 11
+│  ├─ prisma/                    # schema.prisma, migrations/, seed.ts
+│  ├─ test/                      # Jest unit & e2e specs
+│  ├─ docker-entrypoint.sh
+│  └─ src/
+│     ├─ auth/                   # register/login/me, JwtAuthGuard, RolesGuard
+│     ├─ common/                 # HttpExceptionFilter, RequestLoggingMiddleware, ApiErrorDto
+│     ├─ products/               # GET /products, /products/:id, /categories, /toppings
+│     ├─ pricing/                # PricingService (server = Single Source of Truth)
+│     ├─ promotions/             # POST /promotions/validate, consumeUsage/releaseUsage
+│     ├─ orders/                 # OrdersService, OrderStatusService (7-state FSM), LoyaltyHooks, StockHooks
+│     ├─ payments/               # VnpayService (Sandbox v2.1.0) + PaymentsService (MockPaymentGateway)
+│     ├─ loyalty/                # LoyaltyService (award/revoke điểm)
+│     ├─ stock/                  # StockService (OCC reserve/release)
+│     ├─ prisma/                 # PrismaService (@Global)
+│     └─ app.controller.ts, app.module.ts, main.ts, swagger.ts
+├─ tests/                        # Integration test bổ sung (checkout-payment.spec.ts)
+├─ docs/                         # SRS, UC, ADR, ERD, API contract, diagrams, deployment, demo, evidence
+├─ scripts/                      # perf (autocannon), convert_demo_mp4.mjs
+├─ .github/workflows/            # ci.yml (CI) + cd.yml (CD)
+├─ docker-compose.yml            # prod-style: PostgreSQL + Adminer + backend + frontend
+├─ docker-compose.dev.yml        # dev: PostgreSQL 16 (:5433) + Adminer (:8080) + backend + frontend
+├─ package.json                  # npm workspaces (frontend, backend)
 └─ .env.example
 ```
 
 ## Tài liệu dự án
 
 - **Đóng góp & quy ước làm việc:** [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) (branch strategy, Conventional Commits, Definition of Done, PR checklist)
-- **Kiến trúc hệ thống (Architecture):** [`docs/architecture.md`](./docs/architecture.md) (Sơ đồ 3 lớp, ADR-001 đến 005, cấu trúc module)
-- **Kiến trúc tổng quan + chỉ mục ADR:** [`docs/architecture/overview.md`](./docs/architecture/overview.md) · [`docs/architecture/adr/README.md`](./docs/architecture/adr/README.md)
-- **Thiết kế CSDL (ERD):** [`docs/erd/erd.md`](./docs/erd/erd.md)
-- **Quy ước API (API Conventions):** [`docs/api-conventions.md`](./docs/api-conventions.md)
-- **Hợp đồng API:** [`docs/api-contract.md`](./docs/api-contract.md)
-- **Sơ đồ UML:** [`docs/diagrams/`](./docs/diagrams/) (Activity, Sequence, Class, **Deployment**)
-- **Triển khai (Deployment):** [`docs/deployment.md`](./docs/deployment.md) (môi trường, biến, thứ tự deploy, rollback)
-- **Kịch bản demo & phát hành:** [`docs/demo-script.md`](./docs/demo-script.md) · [`docs/release-notes.md`](./docs/release-notes.md)
+- **Yêu cầu & phạm vi:** [`docs/requirements/context-and-scope.md`](./docs/requirements/context-and-scope.md) · [`docs/requirements/srs.md`](./docs/requirements/srs.md) · [`docs/requirements/uc-checkout.md`](./docs/requirements/uc-checkout.md)
+- **Ma trận truy vết:** [`docs/traceability-matrix.md`](./docs/traceability-matrix.md)
+- **Kiến trúc hệ thống & ADR:** [`docs/architecture/overview.md`](./docs/architecture/overview.md) · [`docs/architecture.md`](./docs/architecture.md) · [`docs/architecture/adr/README.md`](./docs/architecture/adr/README.md)
+- **Thiết kế CSDL (ERD):** [`docs/erd/erd_v2.md`](./docs/erd/erd_v2.md) · [`docs/erd/erd.dbml`](./docs/erd/erd.dbml)
+- **Quy ước & Hợp đồng API:** [`docs/api-conventions.md`](./docs/api-conventions.md) · [`docs/api-contract.md`](./docs/api-contract.md)
+- **Sơ đồ UML:** [`docs/diagrams/`](./docs/diagrams/) (Use-case, Activity, Sequence, Class, Deployment)
+- **Triển khai, Rollback & Xử lý sự cố:** [`docs/deployment.md`](./docs/deployment.md) · [`docs/runbook-rollback.md`](./docs/runbook-rollback.md) · [`docs/troubleshooting.md`](./docs/troubleshooting.md)
+- **Kịch bản demo, Video & Phát hành:** [`docs/demo.md`](./docs/demo.md) · [`docs/demo-script.md`](./docs/demo-script.md) · [`docs/release-notes.md`](./docs/release-notes.md) · [`docs/evidence/`](./docs/evidence/)
 
 ## Giao diện quầy pha chế & tài khoản test
 
@@ -74,6 +80,7 @@ Backend chỉ cần 1 instance — cả 2 FE gọi chung backend ở `:3001`. Đ
 
 | Vai trò  | Email                  | Mật khẩu      |
 | -------- | ---------------------- | ------------- |
+| CUSTOMER | `an@brewlite.vn`       | `matkhau123`  |
 | CUSTOMER | `customer@brewlite.vn` | `Password123` |
 | BARISTA  | `barista@brewlite.vn`  | `matkhau123`  |
 | ADMIN    | `admin@brewlite.vn`    | `matkhau123`  |
@@ -127,8 +134,9 @@ Có thể bỏ qua UI quầy bằng cách gọi trực tiếp `PATCH /orders/:id
   ```json
   {
     "user": {
-      "id": "cuid_string",
-      "email": "user@brewlite.vn"
+      "id": 1,
+      "email": "user@brewlite.vn",
+      "role": "CUSTOMER"
     },
     "accessToken": "jwt_token_string"
   }
@@ -298,21 +306,23 @@ docker compose up --build
 
 **Public:**
 
-- `GET /health`
+- `GET /health` (kèm kiểm tra DB `SELECT 1` và `version`)
 - `GET /products`, `GET /products/:id`, `GET /categories`, `GET /toppings`
 - `POST /auth/register`, `POST /auth/login`
-- `POST /promotions/validate`
+- `GET /payments/vnpay/ipn`, `GET /payments/vnpay/return` (VNPay callback)
 
 **Cần JWT (CUSTOMER):**
 
 - `GET /auth/me`
-- `POST /orders` (header `Idempotency-Key`), `GET /orders/me`, `GET /orders/:id`
-- `POST /payments` (header `Idempotency-Key`)
+- `POST /promotions/validate`
+- `POST /orders` (header `Idempotency-Key`), `GET /orders/me`, `GET /orders/:id`, `POST /orders/:id/cancel`
+- `POST /payments/vnpay/create-url` (VNPay Sandbox) · `POST /payments` (header `Idempotency-Key`, Mock Gateway cho test)
 
 **Cần JWT role BARISTA/ADMIN:**
 
-- `GET /orders/queue` — hàng đợi quầy (đơn PAID/PREPARING/READY, FIFO)
-- `PATCH /orders/:id/status` — chuyển trạng thái (PREPARING / READY / COMPLETED)
+- `GET /orders/queue` — hàng đợi quầy (đơn `PAID`/`PREPARING`/`READY`, FIFO)
+- `PATCH /orders/:id/status` — chuyển trạng thái (`PREPARING` / `READY` / `COMPLETED`)
+- `POST /orders/:id/cancel` — hủy đơn tại quầy (khi đơn còn ở `PENDING`/`PAYMENT_FAILED`/`PAID`)
 
 ## Lệnh hữu ích
 

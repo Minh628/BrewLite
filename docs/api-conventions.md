@@ -1,109 +1,106 @@
 # Quy ước thiết kế & Tích hợp API (API Conventions)
 
-Tài liệu chuẩn hóa giao thức giao tiếp, định dạng dữ liệu, quy ước xử lý lỗi và cấu hình bảo mật giữa Frontend và Backend cho hệ thống BrewLite (thuộc Sub-task 14.3).
+Tài liệu chuẩn hóa giao thức giao tiếp, định dạng dữ liệu, quy ước xử lý lỗi và cấu hình bảo mật giữa Frontend (`frontend/`) và Backend (`backend/`) cho hệ thống BrewLite (Sub-task 14.3, đồng bộ mã nguồn hiện tại).
 
 ---
 
-## 1. Địa chỉ gốc & Đánh phiên bản (Base URL & Versioning)
+## 1. Địa chỉ gốc & Tài nguyên (Base URL & Resources)
 
 - **Backend Base URL (Local):** `http://localhost:3001`
-- **Frontend URL (Local):** `http://localhost:3000`
-- **Health Check Endpoint:** `GET /health` (trả về trạng thái hoạt động của service, không yêu cầu xác thực).
-- **Domain API Resource:**
-  - Menu & Sản phẩm: `/products`
-  - Đơn hàng: `/orders`
-  - Thanh toán: `/payments`
-  - Xác thực người dùng: `/auth`
+- **Frontend URL (Local):** `http://localhost:3000` (khách hàng) · `http://localhost:3002` (quầy Barista)
+- **Swagger UI:** `http://localhost:3001/api-docs`
+- **Health Check Endpoint:** `GET /health` (Public, kiểm tra kết nối PostgreSQL qua `SELECT 1`)
+- **Domain API Resources:**
+  - Danh mục, Sản phẩm & Topping: `/categories`, `/products`, `/toppings`
+  - Xác thực & Hồ sơ: `/auth`
+  - Khuyến mãi: `/promotions`
+  - Đơn hàng & Hàng đợi quầy: `/orders`
+  - Thanh toán (VNPay Sandbox + Mock test): `/payments`
 
 ---
 
-## 2. Tiêu đề HTTP (Request Headers)
+## 2. Tiêu đề HTTP (Request & Response Headers)
 
-Mọi yêu cầu gửi từ Frontend tới Backend cần tuân thủ các header chuẩn sau:
-
-| Header            | Bắt buộc                        | Mô tả / Giá trị mẫu                                                    |
-| :---------------- | :------------------------------ | :--------------------------------------------------------------------- |
-| `Content-Type`    | Có (với POST, PUT, PATCH)       | `application/json`                                                     |
-| `Accept`          | Khuyến nghị                     | `application/json`                                                     |
-| `Authorization`   | Có (với endpoint bảo vệ)        | `Bearer <JWT_TOKEN>`                                                   |
-| `Idempotency-Key` | **Bắt buộc với POST /payments** | Chuỗi UUID v4 duy nhất cho mỗi giao dịch để chống thanh toán trùng lặp |
+| Header            | Bắt buộc                                                   | Mô tả / Giá trị mẫu                                                       |
+| :---------------- | :--------------------------------------------------------- | :------------------------------------------------------------------------ |
+| `Content-Type`    | Có (với `POST`, `PUT`, `PATCH`)                            | `application/json`                                                        |
+| `Accept`          | Khuyến nghị                                                | `application/json`                                                        |
+| `Authorization`   | Có (với endpoint bảo vệ)                                   | `Bearer <JWT_TOKEN>`                                                      |
+| `Idempotency-Key` | **Bắt buộc** ở `POST /payments`; tùy chọn ở `POST /orders` | Chuỗi UUID v4 chống tạo trùng đơn / trừ tiền lặp                          |
+| `X-Request-Id`    | Tùy chọn (server tự sinh nếu không gửi)                    | Mã tương quan request trả về trong header + JSON lỗi để tra log (`PB-23`) |
 
 ---
 
 ## 3. Chính sách CORS (Cross-Origin Resource Sharing)
 
-Backend áp dụng CORS linh hoạt dựa theo biến môi trường `CORS_ORIGIN`:
+Backend cấu hình CORS động tại `backend/src/main.ts`:
 
-- **Biến môi trường:** `CORS_ORIGIN` trong file `.env`.
-- **Giá trị mặc định (Fallback):** `http://localhost:3000`
-- **Hỗ trợ đa domain:** Có thể cấu hình nhiều domain phân tách bởi dấu phẩy, ví dụ:
-  ```env
-  CORS_ORIGIN=http://localhost:3000,http://127.0.0.1:3000
-  ```
-- **Credentials:** Bật `credentials: true` cho phép gửi cookie / token xác thực an toàn.
+- **Biến môi trường:** `CORS_ORIGIN` (mặc định `http://localhost:3000`, hỗ trợ nhiều domain ngăn cách bằng dấu phẩy).
+- **Hỗ trợ local dev:** Cho phép mọi origin từ `localhost` và `127.0.0.1` ở mọi cổng (bao gồm `:3000` của khách và `:3002` của quầy `/barista`) cùng request không có header `Origin` (Swagger/curl/Postman).
+- **Credentials:** `credentials: true`.
 - **Allowed Methods:** `GET, HEAD, PUT, PATCH, POST, DELETE, OPTIONS`.
-- **Allowed & Exposed Headers:** Cho phép và công khai header `Idempotency-Key`.
+- **Allowed Headers:** `Content-Type, Authorization, Idempotency-Key, Accept, X-Request-Id`.
+- **Exposed Headers:** `Idempotency-Key, X-Request-Id`.
 
 ---
 
 ## 4. Kiểm tra sức khỏe hệ thống (Health Check)
 
-Endpoint phục vụ Docker healthcheck probe và giám sát liveness:
-
 - **Method & Path:** `GET /health`
-- **Mã phản hồi:** `200 OK`
-- **Dữ liệu trả về (JSON):**
+- **Thành công (`200 OK`):**
   ```json
   {
     "status": "ok",
-    "timestamp": "2026-10-02T06:50:00.000Z",
+    "timestamp": "2026-11-10T06:50:00.000Z",
     "uptime": 34.56,
-    "service": "brewlite-backend"
+    "service": "brewlite-backend",
+    "database": "connected",
+    "version": "1.0.0"
   }
   ```
+- **Lỗi DB (`503 Service Unavailable`):** `status: "error"`, `database: "disconnected"`.
 
 ---
 
 ## 5. Quy chuẩn Mã phản hồi HTTP (HTTP Status Codes)
 
-| Mã trạng thái        | Ý nghĩa              | Khi nào sử dụng                                                   |
-| :------------------- | :------------------- | :---------------------------------------------------------------- |
-| `200 OK`             | Thành công           | Trả về dữ liệu cho các truy vấn `GET`, `PUT`, `PATCH`.            |
-| `201 Created`        | Tạo mới thành công   | Tạo mới bản ghi thành công qua `POST` (Order, Payment,...).       |
-| `400 Bad Request`    | Dữ liệu không hợp lệ | Vi phạm validation của DTO hoặc truyền thừa field bị chặn.        |
-| `401 Unauthorized`   | Chưa xác thực        | Thiếu token hoặc token JWT hết hạn/không hợp lệ.                  |
-| `403 Forbidden`      | Không có quyền       | Đã đăng nhập nhưng không đủ quyền truy cập tài nguyên.            |
-| `404 Not Found`      | Không tìm thấy       | ID sản phẩm, đơn hàng,... không tồn tại trong hệ thống.           |
-| `409 Conflict`       | Xung đột dữ liệu     | Trùng lặp dữ liệu độc bản (Unique) hoặc Idempotency-Key đã xử lý. |
-| `500 Internal Error` | Lỗi máy chủ          | Lỗi ngoại lệ chưa được xử lý từ phía server.                      |
+| Mã trạng thái              | Ý nghĩa                 | Khi nào sử dụng                                                                                                        |
+| :------------------------- | :---------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| `200 OK`                   | Thành công / Replay     | `GET`, `PATCH`, `POST /auth/login`, `POST /promotions/validate`, hoặc replay idempotent (`Idempotent-Replayed: true`). |
+| `201 Created`              | Tạo mới thành công      | Tạo mới `User`, `Order`, `Payment`.                                                                                    |
+| `400 Bad Request`          | Dữ liệu / nghiệp vụ sai | Sai DTO validation, truyền thừa field bị chặn, sản phẩm không tồn tại, hoặc lỗi `PROMO_*`.                             |
+| `401 Unauthorized`         | Chưa xác thực           | Thiếu, sai hoặc hết hạn JWT Bearer token.                                                                              |
+| `403 Forbidden`            | Không đủ quyền          | Vai trò không phù hợp (`FORBIDDEN_ROLE`), không phải chủ đơn, hoặc gọi `/payments/simulate` ở production.              |
+| `404 Not Found`            | Không tìm thấy          | Tài nguyên không tồn tại hoặc đơn không thuộc quyền sở hữu của user.                                                   |
+| `409 Conflict`             | Xung đột nghiệp vụ      | Trùng email, `OUT_OF_STOCK`, `INVALID_TRANSITION`, `ORDER_NOT_PAYABLE`.                                                |
+| `422 Unprocessable Entity` | Sai payload idempotency | `IDEMPOTENCY_KEY_REUSED` khi gửi lại cùng key ở `POST /payments` với payload khác.                                     |
+| `429 Too Many Requests`    | Vượt giới hạn tần suất  | Vượt rate-limit (`POST /auth/login` 5 req/60s hoặc global 100 req/60s), kèm `Retry-After`.                             |
+| `500 Internal Error`       | Lỗi máy chủ             | Ngoại lệ hệ thống (ẩn stack trace khi `NODE_ENV=production`).                                                          |
+| `503 Service Unavailable`  | Dịch vụ chưa sẵn sàng   | DB mất kết nối (`GET /health`) hoặc chưa cấu hình `VNP_TMN_CODE`/`VNP_HASH_SECRET`.                                    |
 
 ---
 
-## 6. Định dạng phản hồi lỗi chuẩn hóa (Error Response Format)
-
-Mọi lỗi ném ra từ Backend (4xx hoặc 5xx) đều được bộ lọc toàn cục `HttpExceptionFilter` chuẩn hóa theo cấu trúc thống nhất:
+## 6. Định dạng phản hồi lỗi chuẩn hóa (`HttpExceptionFilter`)
 
 ```json
 {
   "statusCode": 400,
-  "message": ["tên sản phẩm không được để trống", "giá phải lớn hơn 0"],
+  "message": ["tên trường không hợp lệ"],
   "error": "Bad Request",
-  "path": "/products",
-  "timestamp": "2026-10-02T06:50:00.000Z"
+  "code": "PROMO_EXPIRED",
+  "path": "/promotions/validate",
+  "timestamp": "2026-11-10T06:50:00.000Z",
+  "requestId": "0b6f8a52-3f7c-4a5e-9d0e-6f1c2b7a9e11"
 }
 ```
 
-_Lưu ý đối với Frontend:_
-
-- Thuộc tính `message` có thể là một chuỗi (`string`) hoặc mảng chuỗi (`string[]`) đối với lỗi validation.
-- Frontend nên kiểm tra `Array.isArray(response.data.message)` để hiển thị thông báo lỗi phù hợp trên UI.
+- Trường `code` xuất hiện cho các mã lỗi nghiệp vụ (`PROMO_*`, `OUT_OF_STOCK`, `INVALID_TRANSITION`, `ORDER_NOT_PAYABLE`, `IDEMPOTENCY_KEY_*`, `FORBIDDEN_ROLE`). Riêng `OUT_OF_STOCK` kèm thêm `productId`.
+- Ở `NODE_ENV=production`, lỗi `>= 500` được rút gọn thành `{ statusCode: 500, message: "Internal server error", requestId, timestamp }`.
 
 ---
 
-## 7. Quy tắc xác thực dữ liệu đầu vào (Validation Rules)
+## 7. Quy tắc xác thực dữ liệu đầu vào (`ValidationPipe`)
 
-Toàn bộ payload đầu vào được xử lý qua `ValidationPipe` toàn cục:
-
-1. **Whitelist:** Tự động loại bỏ các thuộc tính không được khai báo trong DTO.
-2. **ForbidNonWhitelisted (`true`):** Báo lỗi `400 Bad Request` nếu client gửi kèm các trường dữ liệu lạ/không hợp lệ.
-3. **Transform (`true`):** Tự động chuyển đổi kiểu dữ liệu tương thích (chuỗi số sang `number`, chuỗi ngày sang `Date`).
+1. **Whitelist (`true`):** Loại bỏ mọi thuộc tính không khai báo trong DTO.
+2. **ForbidNonWhitelisted (`true`):** Trả `400 Bad Request` nếu client gửi trường lạ không hợp lệ.
+3. **Transform (`true` + `enableImplicitConversion: true`):** Tự động chuyển đổi kiểu dữ liệu theo DTO.

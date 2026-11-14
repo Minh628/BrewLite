@@ -98,7 +98,7 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 | T2.1   | Activity diagram end-to-end: start/end, hành động user/system, decision/merge, swimlane đa actor, nhánh hết hàng / chưa đăng nhập / thanh toán fail                                                   | **07/11** | `docs/diagrams/activity-e2e.puml` + `.svg`                          |
 | T2.2   | Sequence diagram cho UC Checkout: lifelines `Customer → Next.js UI → NestJS API → DB → Payment`, JWT check, validate, transaction đơn+tồn kho, `alt` success/fail, **idempotency**, thông báo kết quả | **07/11** | `docs/diagrams/sequence-checkout.puml` + `.svg` (bắt buộc giữ cả 2) |
 | T2.3   | Class diagram domain tối thiểu: `User`, `Product`, `Order`, `OrderItem`, `Payment`, `Promotion`, `LoyaltyTransaction` — thuộc tính, quan hệ, multiplicity, enum trạng thái                            | **07/11** | `docs/diagrams/class-domain.puml` + `.svg`                          |
-| T5.1-b | Hoàn thiện backend Sprint 2: `POST /orders`, `POST /payments` (mock Ví/Thẻ), State machine đơn hàng, idempotency key                                                                                  | **11/11** | PR vào `apps/api` (`orders`, `payments` modules)                    |
+| T5.1-b | Hoàn thiện backend Sprint 2: `POST /orders`, `POST /payments` (mock Ví/Thẻ), State machine đơn hàng, idempotency key                                                                                  | **11/11** | PR vào `backend` (`orders`, `payments` modules)                     |
 | T5.2-b | Integration test cho API tạo đơn + thanh toán (ít nhất 1 happy path + 1 fail path)                                                                                                                    | **12/11** | `tests/integration/*.spec.ts`                                       |
 
 #### Tiêu chí nghiệm thu
@@ -118,7 +118,7 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 | T3.1   | Mô tả kiến trúc (C4 hoặc phân lớp): FE Next.js/PWA, BE NestJS theo module, PostgreSQL + migration, payment mock, logging, health check, config; ưu/nhược/trade-off                                                                                     | **07/11**                 | `docs/architecture/overview.md`                                 |
 | T3.1-b | ADR (mỗi quyết định lớn 1 file): ví dụ `001-monorepo.md`, `002-postgres-vs-sqlite.md`, `003-jwt-stateless.md`, `004-idempotency.md`                                                                                                                    | **07/11**                 | `docs/architecture/adr/00X-*.md`                                |
 | T3.2   | UML Deployment diagram **phản ánh đúng nền tảng thật sẽ deploy** (Render/Railway/Fly.io/VPS…): PWA client, CDN, NestJS container, PostgreSQL + persistent storage, registry, HTTPS/port nội bộ, secret/env, health check, log, ranh giới local/CI/prod | **07/11**                 | `docs/diagrams/deployment.puml` + `.svg` + `docs/deployment.md` |
-| T4.1   | Khởi tạo repo chuẩn: `apps/web`, `apps/api`, `docs`, chiến lược branch, PR template, `.gitignore`, `.env.example`, Definition of Done, commit convention (Conventional Commits)                                                                        | **08/11**                 | Repo settings + `README.md` + `.github/`                        |
+| T4.1   | Khởi tạo repo chuẩn: `frontend`, `backend`, `docs`, chiến lược branch, PR template, `.gitignore`, `.env.example`, Definition of Done, commit convention (Conventional Commits)                                                                         | **08/11**                 | Repo settings + `README.md` + `.github/`                        |
 | T4.4   | CI pipeline GitHub Actions: `Install → Lint → Unit Test → Build`. Branch protection chặn merge khi CI đỏ                                                                                                                                               | **09/11**                 | `.github/workflows/ci.yml` + screenshot CI xanh + CI đỏ         |
 | T5.3   | CD pipeline đầy đủ: `Push/Tag → Lint+Test → Build → Docker Image → Push Registry → Deploy → Smoke Test`. Tag bằng commit SHA hoặc semver, chạy migration an toàn, health check sau deploy, cơ chế rollback                                             | **13/11**                 | `.github/workflows/cd.yml` + tài liệu rollback                  |
 | T5.4-b | Deploy production: FE HTTPS, API + `GET /health`, DB không public, secret qua env của platform, URL công khai được. **Staging sớm ngày 12/11, promote prod 13/11.**                                                                                    | **13/11 (staging 12/11)** | URL prod ghi vào `README.md` + `docs/release-notes.md`          |
@@ -136,22 +136,22 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 
 #### Nhiệm vụ
 
-| Mã     | Nội dung                                                                                                                                                  | Deadline  | Deliverable                                                       |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ----------------------------------------------------------------- |
-| T4.3-a | NestJS: module `products`, `GET /products`, `GET /products/:id`, DTO + validation (`class-validator`), error handling chuẩn, seed data, migration ban đầu | **09/11** | `apps/api/src/products/*` + `apps/api/prisma/migrations/*` + seed |
-| T4.3-b | Unit test cho service `products` (coverage ≥ 70% module này)                                                                                              | **09/11** | `apps/api/src/products/*.spec.ts`                                 |
-| T5.1-a | Auth: đăng ký, đăng nhập, JWT (access + refresh nếu cần), guard cho endpoint cần auth                                                                     | **10/11** | `apps/api/src/auth/*`                                             |
-| T5.1-c | Order flow: `POST /orders`, `GET /orders/:id`, cập nhật trạng thái; validate stock; emit event cho payment                                                | **11/11** | `apps/api/src/orders/*`                                           |
-| T5.1-d | Payment mock Ví/Thẻ: `POST /payments`, kết quả ngẫu nhiên có kiểm soát để test fail path; idempotency                                                     | **11/11** | `apps/api/src/payments/*`                                         |
-| T5.2-a | Unit test nghiệp vụ quan trọng (auth, order total, state transition) + 1 integration test chạy đơn                                                        | **12/11** | `apps/api/**/*.spec.ts` + coverage report                         |
-| T5.2-c | `GET /health` trả trạng thái DB + build version                                                                                                           | **10/11** | `apps/api/src/health/*`                                           |
-| T-Supp | Hỗ trợ Kiện Minh review Sequence diagram để đảm bảo khớp với thực tế code                                                                                 | **07/11** | Review comment trên PR                                            |
+| Mã     | Nội dung                                                                                                                                                  | Deadline  | Deliverable                                                     |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------- |
+| T4.3-a | NestJS: module `products`, `GET /products`, `GET /products/:id`, DTO + validation (`class-validator`), error handling chuẩn, seed data, migration ban đầu | **09/11** | `backend/src/products/*` + `backend/prisma/migrations/*` + seed |
+| T4.3-b | Unit test cho service `products` (coverage ≥ 70% module này)                                                                                              | **09/11** | `backend/src/products/*.spec.ts`                                |
+| T5.1-a | Auth: đăng ký, đăng nhập, JWT (access + refresh nếu cần), guard cho endpoint cần auth                                                                     | **10/11** | `backend/src/auth/*`                                            |
+| T5.1-c | Order flow: `POST /orders`, `GET /orders/:id`, cập nhật trạng thái; validate stock; emit event cho payment                                                | **11/11** | `backend/src/orders/*`                                          |
+| T5.1-d | Payment mock Ví/Thẻ: `POST /payments`, kết quả ngẫu nhiên có kiểm soát để test fail path; idempotency                                                     | **11/11** | `backend/src/payments/*`                                        |
+| T5.2-a | Unit test nghiệp vụ quan trọng (auth, order total, state transition) + 1 integration test chạy đơn                                                        | **12/11** | `backend/**/*.spec.ts` + coverage report                        |
+| T5.2-c | `GET /health` trả trạng thái DB + build version                                                                                                           | **10/11** | `backend/src/health/*`                                          |
+| T-Supp | Hỗ trợ Kiện Minh review Sequence diagram để đảm bảo khớp với thực tế code                                                                                 | **07/11** | Review comment trên PR                                          |
 
 #### Tiêu chí nghiệm thu
 
 - Mọi endpoint có DTO + validation; lỗi trả **mã HTTP đúng** + body theo schema thống nhất.
 - `POST /orders` và `POST /payments` **idempotent** theo header `Idempotency-Key`.
-- Coverage tổng của `apps/api` ≥ **70%** vào cuối Sprint 2.
+- Coverage tổng của `backend` ≥ **70%** vào cuối Sprint 2.
 
 ---
 
@@ -161,12 +161,12 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 
 | Mã     | Nội dung                                                                                                                                    | Deadline  | Deliverable                                               |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- |
-| T4.3-c | Next.js mobile-first/PWA: trang `/menu` gọi `GET /products`, danh sách responsive, trạng thái **loading / empty / error**                   | **09/11** | `apps/web/src/app/menu/*` + PWA manifest + service worker |
-| T4.3-d | Component test (Vitest/Jest + Testing Library) cho `MenuList`, `ProductCard`                                                                | **09/11** | `apps/web/**/*.test.tsx`                                  |
-| T5.1-e | Trang chi tiết sản phẩm: chọn size, topping, số lượng, tính giá client-side (đồng bộ với server)                                            | **10/11** | `apps/web/src/app/products/[id]/*`                        |
-| T5.1-f | Giỏ hàng: thêm/sửa/xóa item, tính tổng, lưu `localStorage`, UI trống + đầy                                                                  | **10/11** | `apps/web/src/app/cart/*`                                 |
-| T5.1-g | Luồng auth + checkout: đăng ký, đăng nhập, lưu token an toàn (httpOnly nếu dùng cookie), form thanh toán mock, trang xác nhận + lịch sử đơn | **11/11** | `apps/web/src/app/(auth)/*`, `apps/web/src/app/orders/*`  |
-| T5.1-h | Validate & xử lý lỗi FE: hiện lỗi API, timeout, mất mạng, retry tay                                                                         | **12/11** | PR cập nhật `apps/web`                                    |
+| T4.3-c | Next.js mobile-first/PWA: trang `/menu` gọi `GET /products`, danh sách responsive, trạng thái **loading / empty / error**                   | **09/11** | `frontend/src/app/menu/*` + PWA manifest + service worker |
+| T4.3-d | Component test (Vitest/Jest + Testing Library) cho `MenuList`, `ProductCard`                                                                | **09/11** | `frontend/**/*.test.tsx`                                  |
+| T5.1-e | Trang chi tiết sản phẩm: chọn size, topping, số lượng, tính giá client-side (đồng bộ với server)                                            | **10/11** | `frontend/src/app/products/[id]/*`                        |
+| T5.1-f | Giỏ hàng: thêm/sửa/xóa item, tính tổng, lưu `localStorage`, UI trống + đầy                                                                  | **10/11** | `frontend/src/app/cart/*`                                 |
+| T5.1-g | Luồng auth + checkout: đăng ký, đăng nhập, lưu token an toàn (httpOnly nếu dùng cookie), form thanh toán mock, trang xác nhận + lịch sử đơn | **11/11** | `frontend/src/app/(auth)/*`, `frontend/src/app/orders/*`  |
+| T5.1-h | Validate & xử lý lỗi FE: hiện lỗi API, timeout, mất mạng, retry tay                                                                         | **12/11** | PR cập nhật `frontend`                                    |
 | T5.2-d | **Ít nhất 1 test end-to-end (Playwright/Cypress)** cho luồng Menu → Chi tiết → Giỏ hàng → Đặt đơn → Xác nhận                                | **12/11** | `frontend/e2e/checkout.spec.ts` + screenshot/video        |
 | T-Supp | Vẽ nháp Activity diagram theo luồng FE để Kiện Minh tinh chỉnh T2.1                                                                         | **06/11** | Nháp trong PR của Task 2.1                                |
 
@@ -200,7 +200,7 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 | Link repo + quyền truy cập cho giảng viên     | GitHub repo public hoặc share với email giảng viên               | Hoàng Tịnh                      |
 | SRS, đặc tả use-case, ma trận truy vết        | `docs/requirements/*.md` + `docs/traceability-matrix.md`         | Thanh Tùng                      |
 | Activity, Sequence, Class, Deployment diagram | `docs/diagrams/*.puml` + `.svg`                                  | Kiện Minh (3) + Hoàng Tịnh (1)  |
-| Source code FE/BE/migration                   | `apps/web`, `apps/api`, `apps/api/prisma/migrations`             | Hải Lý + Trung Hiếu             |
+| Source code FE/BE/migration                   | `frontend`, `backend`, `backend/prisma/migrations`               | Hải Lý + Trung Hiếu             |
 | Unit / Integration / E2E test                 | `apps/*/**/*.spec.ts`, `tests/integration/*`, `tests/e2e/*`      | Trung Hiếu + Kiện Minh + Hải Lý |
 | Pipeline CI/CD chạy thành công                | `.github/workflows/ci.yml`, `cd.yml` + screenshot                | Hoàng Tịnh                      |
 | URL production + API + health check           | Ghi trong `README.md` và `docs/release-notes.md`                 | Hoàng Tịnh                      |
@@ -236,16 +236,16 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 
 - [x] T4.1 Repo chuẩn + README + `.env.example` (PR: ___)
 - [x] T4.2 Toàn bộ docs Task 1–3 đã trong `docs/` qua PR (PR: ___)
-- [x] T4.3-a BE `GET /products` + seed (PR: ___)
-- [ ] T4.3-b Unit test BE products (PR: ___) — _CHƯA: chưa có `products.service.spec.ts`, chỉ có e2e `backend/test/products`_
-- [x] T4.3-c FE `/menu` + loading/empty/error (PR: ___)
-- [ ] T4.3-d Component test FE (PR: ___) — _CHƯA đủ: mới có `ProductGrid.spec.tsx`, thiếu test cho `MenuList`_
-- [x] T4.4 CI xanh + screenshot CI đỏ chặn merge (PR: ___)
+- [x] T4.3-a BE `GET /products` + seed
+- [x] T4.3-b Unit test BE products (`backend/test/products/products.service.spec.ts`, `products-filter.spec.ts`)
+- [x] T4.3-c FE `/menu` + loading/empty/error
+- [ ] T4.3-d Component test FE — _đã có `frontend/src/components/product/ProductGrid.spec.tsx` + `StatusBadge.spec.ts`, chưa có spec riêng cho `MenuList` / `useCart`_
+- [x] T4.4 CI xanh (`.github/workflows/ci.yml`)
 
 ### Task 5 — cả nhóm
 
-- [x] T5.1-a Auth JWT (PR: ___)
-- [x] T5.1-b Payment mock (`backend/src/payments/mock-payment.gateway.ts`)
+- [x] T5.1-a Auth JWT (`backend/src/auth/`)
+- [x] T5.1-b Payment VNPay Sandbox + Mock fallback (`backend/src/payments/vnpay.service.ts`, `mock-payment.gateway.ts`)
 - [x] T5.1-c Order flow (PR: ___)
 - [x] T5.1-e Product detail (size/topping) (PR: ___)
 - [x] T5.1-f Cart (PR: ___)

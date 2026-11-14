@@ -1,11 +1,10 @@
 # BrewLite — Kiến trúc hệ thống (Task 3.1)
 
 - **Mã:** T3.1
-- **Phiên bản:** 1.0
-- **Ngày:** 2026-11-05
+- **Phiên bản:** 1.1 (đồng bộ VNPay Sandbox v2.1.0, `PaymentsModule`, `GET /health` kiểm tra DB)
 - **Người viết:** Hoàng Tịnh (DevOps / Architect)
-- **Trạng thái:** Draft — chờ nhóm review (hạn 07/11)
-- **Tài liệu liên quan:** `docs/api-contract.md` (v3), `docs/erd/erd_v2.md`, `docs/architecture/adr/README.md` (chỉ mục ADR 001–005), `docs/architecture.md` (bản mô tả chi tiết v3.0 của M2), `docs/deployment.md` (T3.2)
+- **Trạng thái:** Accepted — đồng bộ mã nguồn thực tế (`frontend/` + `backend/`)
+- **Tài liệu liên quan:** `docs/api-contract.md` (v3.1), `docs/erd/erd_v2.md`, `docs/architecture/adr/README.md` (ADR 001–005), `docs/architecture.md`, `docs/deployment.md` (T3.2)
 
 ---
 
@@ -51,12 +50,14 @@ BrewLite là ứng dụng đặt cà phê không tiền mặt, gồm hai ứng d
 │  ├─ AuthModule                       register/login, JwtStrategy, JwtAuthGuard, RolesGuard│
 │  ├─ ProductsModule                   GET /products, /products/:id, /toppings, /categories │
 │  ├─ PricingModule                    tính đơn giá & tổng đơn từ DB                        │
-│  ├─ OrdersModule                     POST /orders, OrderStatusService (state machine),    │
-│  │                                   LoyaltyHooksService (award/revoke)                   │
-│  ├─ PromotionsModule                 POST /promotions/validate, evaluate/consumeUsage     │
-│  ├─ LoyaltyModule                    award/revoke điểm thưởng                            │
-│  └─ StockModule                      kiểm soát tồn kho (OCC)                             │
-│  AppController                       GET / (hello), GET /health                          │
+│  ├─ OrdersModule                     POST /orders, GET /orders/me|queue|:id, PATCH status,│
+│  │                                   POST cancel, OrderStatusService, Loyalty/StockHooks  │
+│  ├─ PaymentsModule                   VNPay Sandbox (/payments/vnpay/*), POST /payments    │
+│  │                                   (MockPaymentGateway), POST /payments/simulate        │
+│  ├─ PromotionsModule                 POST /promotions/validate, evaluate/consume/release  │
+│  ├─ LoyaltyModule                    award/revoke điểm thưởng                             │
+│  └─ StockModule                      kiểm soát tồn kho (OCC) + hoàn kho                   │
+│  AppController                       GET / (hello), GET /health (kèm kiểm tra DB)         │
 └───────────────────────────────────────┬──────────────────────────────────────────────────┘
                                         │ TCP 5432 · Prisma Client
                                         ▼
@@ -76,30 +77,32 @@ BrewLite là ứng dụng đặt cà phê không tiền mặt, gồm hai ứng d
 ```
 frontend/src/
 ├─ app/
-│  ├─ layout.tsx, page.tsx (menu), providers.tsx (React Query + Toast)
-│  ├─ products/[id]/     chi tiết: chọn size/topping/số lượng
-│  ├─ cart/              giỏ hàng
-│  ├─ checkout/          đặt đơn (được bảo vệ)
-│  ├─ orders/            lịch sử + chi tiết đơn
-│  ├─ login/, register/  xác thực
-├─ components/           Button, Input, Header, SizeSelector, ToppingSelector, EmptyState, StatusBadge
-├─ store/                auth.ts (Zustand persist), cart.ts (persist)
-├─ lib/                  api.ts, types.ts, pricing.ts, format.ts, authSchemas.ts
-├─ hooks/                useToast
-└─ middleware.ts         route guard
+│  ├─ layout.tsx, page.tsx, menu/ (thực đơn), providers.tsx (React Query + Toast), manifest.ts
+│  ├─ products/[id]/          chi tiết: chọn size/topping/số lượng
+│  ├─ cart/                   giỏ hàng
+│  ├─ checkout/               áp mã giảm giá + tạo đơn + chuyển hướng VNPay (bảo vệ bởi middleware)
+│  ├─ orders/                 lịch sử (/orders), chi tiết & polling (/orders/[id]), kết quả VNPay (/orders/vnpay-return)
+│  ├─ barista/                Kanban quầy pha chế 3 cột (polling 10s, BARISTA/ADMIN)
+│  └─ login/, register/       xác thực
+├─ components/                Button, Input, Header, SizeSelector, ToppingSelector, EmptyState, StatusBadge, product/*
+├─ store/                     auth.ts (Zustand persist + cookie), cart.ts (persist)
+├─ lib/                       api.ts, types.ts, pricing.ts, format.ts, auth-schemas.ts, menu-query.ts
+├─ hooks/                     useToast, useProducts, useCategories, useDebouncedValue
+└─ middleware.ts              route guard (/checkout/:path*)
 ```
 
 ### 2.2. State management
 
-| State                             | Công nghệ                       | Lưu trữ                                 | Lý do                                    |
-| --------------------------------- | ------------------------------- | --------------------------------------- | ---------------------------------------- |
-| Dữ liệu từ API (products, orders) | TanStack React Query            | Cache trong bộ nhớ                      | Có retry, refetch, loading/error sẵn     |
-| Phiên đăng nhập                   | Zustand + `persist`             | `localStorage` + cookie `brewlite-auth` | Cần đồng bộ đọc được ở middleware (Edge) |
-| Giỏ hàng                          | Zustand + `persist` (version 1) | `localStorage`                          | Giữ giỏ khi reload; không cần server     |
+| State                             | Công nghệ                       | Lưu trữ                                 | Lý do                                      |
+| --------------------------------- | ------------------------------- | --------------------------------------- | ------------------------------------------ |
+| Dữ liệu từ API (products, orders) | TanStack React Query            | Cache trong bộ nhớ                      | Có retry, refetch, loading/error sẵn       |
+| Phiên đăng nhập                   | Zustand + `persist`             | `localStorage` + cookie `brewlite-auth` | Cần đồng bộ đọc được ở middleware (Edge)   |
+| Giỏ hàng                          | Zustand + `persist` (version 1) | `localStorage`                          | Giữ giỏ khi reload; không cần server       |
+| Phiên checkout tạm                | `sessionStorage`                | `brewlite-checkout:<userId>`            | Lưu `orderKey`, `order` khi redirect VNPay |
 
 ### 2.3. Route guard
 
-`middleware.ts` chỉ chặn **`/checkout`**; `/login` và `/register` bị chặn ngược lại (đã đăng nhập → đẩy về `returnUrl`). Đây là lớp bảo vệ UX; **quyền thực sự nằm ở API** (JwtAuthGuard) — middleware không thay thế được xác thực server.
+`middleware.ts` chỉ chặn **`/checkout/:path*`** (chưa có cookie `brewlite-auth` → redirect `/login?returnUrl=/checkout`). Không chặn `/login` để hỗ trợ chuyển nhanh tài khoản khách ↔ nhân viên quầy. Đây là lớp bảo vệ UX; **quyền thực sự nằm ở API** (`JwtAuthGuard` + `RolesGuard`).
 
 ### 2.4. Hợp đồng với API
 
@@ -112,17 +115,18 @@ frontend/src/
 
 ### 3.1. Bảng module
 
-| Module       | Controller/Endpoint                                                             | Trách nhiệm chính                                                             | Phụ thuộc                    |
-| ------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------- |
-| `prisma`     | —                                                                               | `PrismaService` dùng chung (`@Global`)                                        | —                            |
-| `auth`       | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`                       | bcrypt, cấp JWT, `JwtStrategy`, `RolesGuard`, `@CurrentUser`                  | prisma                       |
-| `products`   | `GET /products?category=&q=`, `GET /products/:id`                               | Đọc menu, lọc danh mục, tìm không dấu, cờ hết hàng, chi tiết kèm size/topping | prisma                       |
-| `pricing`    | — (nội bộ)                                                                      | Tính `unitPrice`/`lineTotal`/`subtotal` từ DB, bỏ qua giá client              | prisma                       |
-| `promotions` | `POST /promotions/validate`                                                     | Kiểm tra & tính giảm PERCENT/FIXED; `consumeUsage`/`releaseUsage`             | prisma                       |
-| `orders`     | `POST /orders`, `GET /orders/me`, `GET /orders/:id`, `PATCH /orders/:id/status` | Tạo đơn transaction + idempotency; state machine; hook điểm thưởng            | pricing, promotions, loyalty |
-| `loyalty`    | — (hook)                                                                        | `award`/`revoke` điểm, chống cộng đôi                                         | prisma                       |
-| `stock`      | (nội bộ)                                                                        | Trừ/hoàn tồn kho bằng optimistic locking                                      | prisma                       |
-| `common`     | —                                                                               | `HttpExceptionFilter`, `RequestLoggingMiddleware`, DTO lỗi                    | —                            |
+| Module       | Controller/Endpoint                                                                                                                     | Trách nhiệm chính                                                                                                       | Phụ thuộc                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `prisma`     | —                                                                                                                                       | `PrismaService` dùng chung (`@Global`)                                                                                  | —                                     |
+| `auth`       | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`                                                                               | bcrypt, cấp JWT, `JwtStrategy`, `RolesGuard`, `@CurrentUser`                                                            | prisma                                |
+| `products`   | `GET /products?category=&q=`, `GET /products/:id`, `GET /categories`, `GET /toppings`                                                   | Đọc menu, lọc danh mục, tìm không dấu, cờ `inStock`, chi tiết kèm size                                                  | prisma                                |
+| `pricing`    | — (nội bộ)                                                                                                                              | Tính `unitPrice`/`lineTotal`/`subtotal` từ DB, bỏ qua giá client                                                        | prisma                                |
+| `promotions` | `POST /promotions/validate`                                                                                                             | Kiểm tra & tính giảm PERCENT/FIXED; `consumeUsage`/`releaseUsage`                                                       | prisma                                |
+| `orders`     | `POST /orders`, `GET /orders/me`, `GET /orders/queue`, `GET /orders/:id`, `PATCH /orders/:id/status`, `POST /orders/:id/cancel`         | Tạo đơn transaction + idempotency; `OrderStatusService` (state machine); `LoyaltyHooksService`, `StockHooksService`     | pricing, promotions, loyalty, stock   |
+| `payments`   | `POST /payments/vnpay/create-url`, `GET /payments/vnpay/ipn`, `GET /payments/vnpay/return`, `POST /payments`, `POST /payments/simulate` | Thanh toán VNPay Sandbox v2.1.0 (`VnpayService`) + Mock Gateway (`PaymentsService` + `Idempotency-Key` + `requestHash`) | orders (`OrderStatusService`), prisma |
+| `loyalty`    | — (hook)                                                                                                                                | `award`/`revoke` điểm, chống cộng đôi                                                                                   | prisma                                |
+| `stock`      | (nội bộ)                                                                                                                                | Trừ/hoàn tồn kho bằng optimistic locking                                                                                | prisma                                |
+| `common`     | —                                                                                                                                       | `HttpExceptionFilter`, `RequestLoggingMiddleware`, DTO lỗi                                                              | —                                     |
 
 ### 3.2. Luồng tạo đơn (tóm tắt)
 
@@ -136,9 +140,10 @@ Client ──POST /orders (Bearer, Idempotency-Key?, promoCode?)──▶ Orders
      c. PromotionsService      evaluate (PROMO_* nếu sai)
      d. $transaction
           Order + OrderItem + OrderItemTopping
-          promo.usedCount (updateMany có điều kiện)
+          StockService.reserve(tx, items) (OCC, retry tối đa 3 lần)
+          PromotionsService.consumeUsage(tx, promo) (updateMany có điều kiện)
      e. P2002 khi đua ─▶ tra lại ─▶ 200 replayed | 409
-  → 201 { orderId, code, status: PENDING, subtotal, discount, promoCode, total, items }
+  → 201 { orderId, code, status: PENDING, subtotal, discount, promoCode, total, items, createdAt }
 ```
 
 Chi tiết quyết định: **ADR-005**; tính toàn vẹn thanh toán/kho: **ADR-003**.
@@ -163,26 +168,29 @@ Trường `code` chỉ xuất hiện với lỗi nghiệp vụ (`PROMO_*`, `INVA
 
 ### 3.4. Cấu hình (biến môi trường)
 
-| Biến                              | Ví dụ                                                           | Dùng ở                 |
-| --------------------------------- | --------------------------------------------------------------- | ---------------------- |
-| `DATABASE_URL`                    | `postgresql://brewlite:…@localhost:5432/brewlite?schema=public` | Prisma                 |
-| `JWT_SECRET`                      | chuỗi ≥ 32 ký tự                                                | AuthModule/JwtStrategy |
-| `PORT`                            | `3001`                                                          | main.ts                |
-| `CORS_ORIGIN`                     | `http://localhost:3000` (nhiều giá trị cách dấu phẩy)           | main.ts                |
-| `THROTTLE_TTL` / `THROTTLE_LIMIT` | `60` / `100`                                                    | ThrottlerModule        |
-| `NEXT_PUBLIC_API_URL`             | `http://localhost:3001`                                         | Frontend               |
+| Biến                               | Ví dụ                                                                           | Dùng ở                  |
+| ---------------------------------- | ------------------------------------------------------------------------------- | ----------------------- |
+| `DATABASE_URL`                     | `postgresql://brewlite:…@localhost:5432/brewlite?schema=public`                 | Prisma                  |
+| `JWT_SECRET`                       | chuỗi ≥ 32 ký tự                                                                | AuthModule/JwtStrategy  |
+| `PORT`                             | `3001`                                                                          | main.ts                 |
+| `CORS_ORIGIN`                      | `http://localhost:3000` (nhiều giá trị cách dấu phẩy)                           | main.ts                 |
+| `THROTTLE_TTL` / `THROTTLE_LIMIT`  | `60` / `100`                                                                    | ThrottlerModule         |
+| `VNP_TMN_CODE` / `VNP_HASH_SECRET` | Mã merchant & secret VNPay Sandbox                                              | VnpayService            |
+| `VNP_URL` / `VNP_RETURN_URL`       | `https://sandbox.vnpayment.vn/...`, `http://localhost:3000/orders/vnpay-return` | VnpayService            |
+| `BUILD_VERSION`                    | `1.0.0` (hoặc commit SHA)                                                       | AppController (/health) |
+| `NEXT_PUBLIC_API_URL`              | `http://localhost:3001`                                                         | Frontend                |
 
 `.env.example` ở gốc, `backend/.env.example`, `frontend/.env.example` — **không commit giá trị thật**.
 
 ### 3.5. Quan sát & vận hành (Observability)
 
-| Hạng mục     | Hiện có                                                                               |
-| ------------ | ------------------------------------------------------------------------------------- |
-| Health check | `GET /health` → `{ status, timestamp, uptime, service }`; dùng bởi Docker healthcheck |
-| Request ID   | Middleware sinh `X-Request-Id`, trả lại header, đưa vào body lỗi                      |
-| Logging      | `RequestLoggingMiddleware` log method, url, status, thời gian, requestId              |
-| API docs     | Swagger `/api-docs` (tag Auth, Products, Orders, Promotions, Health)                  |
-| Hiệu năng    | `scripts/perf/*` + `docs/perf-report.md` (autocannon)                                 |
+| Hạng mục     | Hiện có                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Health check | `GET /health` → `{ status, timestamp, uptime, service, database, version }` (chạy `SELECT 1`, trả 503 khi DB lỗi) |
+| Request ID   | Middleware sinh `X-Request-Id`, trả lại header, đưa vào body lỗi                                                  |
+| Logging      | `RequestLoggingMiddleware` log method, url, status, thời gian, requestId                                          |
+| API docs     | Swagger `/api-docs` (tag Auth, Products, Orders, Payments, Promotions, Health)                                    |
+| Hiệu năng    | `scripts/perf/*` + `docs/perf-report.md` (autocannon)                                                             |
 
 ---
 

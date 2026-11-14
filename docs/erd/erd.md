@@ -1,11 +1,9 @@
 # Thiết kế CSDL & Sơ đồ ERD – Dự án BrewLite
 
-> **Tài liệu bàn giao Sub-task 11.1 (PB-11) – Sprint 1**  
-> **Người thực hiện:** M2 (Software Architect / Tech Lead)  
-> **Định dạng nguồn:** [`docs/erd/erd.dbml`](./erd.dbml) (sử dụng được trên [dbdocs.io](https://dbdocs.io) hoặc [dbdiagram.io](https://dbdiagram.io))  
-> **Sơ đồ xuất PDF:** [`docs/erd/ERD.pdf`](./ERD.pdf)  
-> **Phiên bản mới nhất:** [`docs/erd/erd_v2.md`](./erd_v2.md) (ERD v2 cho Sprint 2 – Sub-task E.1)  
-> **Hệ quản trị CSDL mục tiêu:** PostgreSQL 16+
+> **Nguồn sự thật CSDL:** [`backend/prisma/schema.prisma`](../../backend/prisma/schema.prisma)  
+> **Định dạng DBML:** [`docs/erd/erd.dbml`](./erd.dbml) · **Chi tiết & State Machine:** [`docs/erd/erd_v2.md`](./erd_v2.md)  
+> **Hệ quản trị CSDL:** PostgreSQL 16+ / Prisma ORM 6  
+> _(Lưu ý: Đã đồng bộ từ bản thiết kế nháp Sprint 1 sang đúng schema thực tế 11 bảng, 6 enum, khóa chính `Int autoincrement`.)_
 
 ---
 
@@ -14,23 +12,20 @@
 ```mermaid
 erDiagram
     Category ||--o{ Product : "chứa"
-    Product ||--o{ ProductSize : "có các size"
-    Product ||--o{ ProductTopping : "cho phép"
-    Topping ||--o{ ProductTopping : "áp dụng cho"
+    Product ||--|{ ProductSize : "có các size (Cascade)"
+    Product ||--o{ ProductTopping : "cho phép (Cascade)"
+    Topping ||--o{ ProductTopping : "áp dụng cho (Cascade)"
 
     User ||--o{ Order : "đặt hàng"
-    Order ||--|{ OrderItem : "gồm các món"
-    Product ||--o{ OrderItem : "được chọn"
-    OrderItem ||--o{ OrderItemTopping : "kèm topping"
-    Topping ||--o{ OrderItemTopping : "lịch sử topping"
-
-    Promotion ||--o{ Order : "áp dụng"
-    Order ||--o{ Payment : "thanh toán"
-    User ||--o{ LoyaltyTransaction : "tích điểm"
-    Order ||--|| LoyaltyTransaction : "tạo điểm thưởng"
+    Order ||--|{ OrderItem : "gồm các món (Cascade)"
+    Product ||--o{ OrderItem : "được chọn (Restrict)"
+    OrderItem ||--o{ OrderItemTopping : "kèm topping (Cascade)"
+    Topping ||--o{ OrderItemTopping : "ghi nhận giá (Restrict)"
+    Order ||--o{ Payment : "thanh toán (Restrict)"
+    Promotion }o..o{ Order : "áp mã qua promoCode"
 
     Category {
-        string id PK
+        int id PK
         string name UK
         boolean isActive
         datetime createdAt
@@ -38,8 +33,8 @@ erDiagram
     }
 
     Product {
-        string id PK
-        string categoryId FK
+        int id PK
+        int categoryId FK
         string name UK
         string description
         int price
@@ -52,13 +47,13 @@ erDiagram
     }
 
     ProductSize {
-        string productId PK,FK
-        string size PK
+        int productId PK,FK
+        Size size PK
         int extraPrice
     }
 
     Topping {
-        string id PK
+        int id PK
         string name UK
         int price
         boolean isActive
@@ -67,149 +62,93 @@ erDiagram
     }
 
     ProductTopping {
-        string productId PK,FK
-        string toppingId PK,FK
+        int productId PK,FK
+        int toppingId PK,FK
     }
 
     User {
-        string id PK
+        int id PK
         string email UK
         string passwordHash
         int loyaltyPoints
+        Role role
         datetime createdAt
-        datetime updatedAt
     }
 
     Order {
-        string id PK
-        string userId FK
-        string promotionId FK
-        string status
-        int subtotal
-        int discountAmount
+        int id PK
+        int userId FK
+        OrderStatus status
         int total
+        int subtotal
+        int discount
+        string promoCode
+        int pointsEarned
+        string idempotencyKey
         datetime createdAt
         datetime updatedAt
     }
 
     OrderItem {
-        string id PK
-        string orderId FK
-        string productId FK
-        string productName
-        string size
-        int basePrice
-        int sizeExtra
-        int unitPrice
+        int id PK
+        int orderId FK
+        int productId FK
+        Size size
         int qty
+        int unitPrice
         int lineTotal
     }
 
     OrderItemTopping {
-        string orderItemId PK,FK
-        string toppingId PK,FK
-        string toppingName
+        int orderItemId PK,FK
+        int toppingId PK,FK
         int price
     }
 
     Payment {
-        string id PK
-        string orderId FK
-        string idempotencyKey UK
+        string idempotencyKey PK
+        int orderId FK
         int amount
-        string method
-        string status
+        PaymentMethod method
+        PaymentStatus status
+        string requestHash
+        string cardLast4
+        string failureReason
         datetime createdAt
-        datetime updatedAt
     }
 
     Promotion {
-        string id PK
+        int id PK
         string code UK
-        string type
+        DiscountType type
         int value
+        int minOrder
         int maxDiscount
-        int minOrderAmount
         datetime startsAt
         datetime endsAt
+        int usageLimit
+        int usedCount
         boolean isActive
-        datetime createdAt
-        datetime updatedAt
-    }
-
-    LoyaltyTransaction {
-        string id PK
-        string userId FK
-        string orderId UK,FK
-        int points
-        datetime createdAt
     }
 ```
 
 ---
 
-## 2. Quy ước đặt tên (Naming Conventions)
+## 2. Quy ước đặt tên & Kiểu dữ liệu thực tế
 
-Để đảm bảo tính nhất quán giữa CSDL PostgreSQL, Prisma ORM và mã nguồn NestJS/TypeScript:
-
-| Đối tượng                 | Quy ước trong Prisma / Code                          | Quy ước trong PostgreSQL (Database)                                           | Ví dụ                                         |
-| :------------------------ | :--------------------------------------------------- | :---------------------------------------------------------------------------- | :-------------------------------------------- |
-| **Bảng (Table)**          | `PascalCase`, danh từ số ít                          | `snake_case`, danh từ số nhiều (thông qua `@@map`) hoặc giữ nguyên PascalCase | `Product` $\leftrightarrow$ `products`        |
-| **Cột (Column)**          | `camelCase`                                          | `snake_case` (thông qua `@map`)                                               | `createdAt` $\leftrightarrow$ `created_at`    |
-| **Khóa chính (PK)**       | `id`                                                 | `id` kiểu chuỗi (`cuid()` hoặc `uuid()`)                                      | `id String @id @default(cuid())`              |
-| **Khóa ngoại (FK)**       | `<entity>Id`                                         | `<entity>_id`                                                                 | `categoryId` $\leftrightarrow$ `category_id`  |
-| **Bảng nối (Junction)**   | Ghép tên 2 thực thể theo `PascalCase`                | Ghép tên 2 thực thể theo `snake_case`                                         | `ProductTopping`, `ProductSize`               |
-| **Tiền tệ (Currency)**    | `Int` (VND)                                          | `INTEGER` hoặc `BIGINT`                                                       | `price`, `total` (số nguyên, không thập phân) |
-| **Thời gian (Timestamp)** | `DateTime`                                           | `TIMESTAMPTZ` / `TIMESTAMP`                                                   | `createdAt`, `updatedAt`                      |
-| **Enum**                  | `PascalCase` cho tên, `UPPER_SNAKE_CASE` cho giá trị | `ENUM`                                                                        | `OrderStatus.PENDING`, `PaymentMethod.WALLET` |
+| Đối tượng              | Quy ước thực tế trong `backend/prisma/schema.prisma`                                   | Ví dụ                                            |
+| :--------------------- | :------------------------------------------------------------------------------------- | :----------------------------------------------- |
+| **Bảng (Table)**       | `PascalCase` (danh từ số ít)                                                           | `Product`, `Order`, `OrderItem`, `Payment`       |
+| **Cột (Column)**       | `camelCase`                                                                            | `categoryId`, `loyaltyPoints`, `idempotencyKey`  |
+| **Khóa chính (PK)**    | `Int @id @default(autoincrement())` (riêng `Payment` dùng `idempotencyKey String @id`) | `id Int @id @default(autoincrement())`           |
+| **Tiền tệ (Currency)** | `Int` (VND, số nguyên không thập phân)                                                 | `price`, `subtotal`, `discount`, `total`         |
+| **Enum (6 enum)**      | `Role`, `Size`, `OrderStatus`, `PaymentMethod`, `PaymentStatus`, `DiscountType`        | `OrderStatus.PENDING`, `PaymentStatus.SUCCEEDED` |
 
 ---
 
-## 3. Phân rã phạm vi theo từng Sprint
+## 3. Quyết định thiết kế cốt lõi trong Schema
 
-### 📌 Sprint 1 – Nền tảng & Hiển thị Menu (Trọng tâm hiện tại)
-
-- `Category`: Phân loại đồ uống (Cà phê, Trà, Đá xay,...).
-- `Product`: Thông tin sản phẩm cốt lõi (tên, giá gốc size S, ảnh, tồn kho ban đầu).
-- `ProductSize`: Cấu hình các size khả dụng (S, M, L) và phụ thu tương ứng (+0đ, +5.000đ, +10.000đ).
-- `Topping`: Danh mục topping dùng chung (Trân châu, Kem cheese, Thạch,...).
-- `ProductTopping`: Ràng buộc món nào được phép chọn topping nào.
-
-### 📌 Sprint 2 – Tài khoản & Đặt đơn
-
-- `User`: Khách hàng (email, mật khẩu băm bcrypt, điểm tích lũy).
-- `Order`: Đơn hàng (trạng thái, tổng tiền tạm tính, số tiền giảm, tổng thanh toán).
-- `OrderItem`: Chi tiết món trong đơn kèm giá snapshot tại thời điểm đặt.
-- `OrderItemTopping`: Chi tiết topping được chọn cho từng món kèm giá snapshot.
-
-### 📌 Sprint 3 – Thanh toán, Nghiệp vụ nâng cao & Bàn giao
-
-- `Payment`: Giao dịch thanh toán với `idempotencyKey` để chống trừ tiền/tạo giao dịch lặp.
-- `Promotion`: Quản lý voucher / mã giảm giá (giảm cố định VND hoặc theo %).
-- `LoyaltyTransaction`: Ghi nhận lịch sử cộng điểm sau khi đơn hàng thanh toán thành công (`PAID`).
-
----
-
-## 4. Quyết định kiến trúc & Thiết kế cốt lõi (ADR)
-
-1. **Snapshot Pattern cho Đơn hàng (`OrderItem`, `OrderItemTopping`):**
-   - _Vấn đề:_ Sau này chủ quán có thể tăng giá cà phê, sửa tên món, hoặc xóa topping khỏi menu.
-   - _Giải pháp:_ Lưu trực tiếp `productName`, `basePrice`, `sizeExtra`, `toppingName`, `price` vào `OrderItem` và `OrderItemTopping`.
-   - _Lợi ích:_ Đơn hàng cũ trong lịch sử không bao giờ bị sai lệch số liệu khi menu thay đổi. Không phụ thuộc ràng buộc Foreign Key cứng vào bảng cấu hình menu.
-
-2. **Khóa chính phức hợp (Composite PK) cho bảng nối:**
-   - `ProductSize(productId, size)` và `ProductTopping(productId, toppingId)` dùng khóa chính kép.
-   - Ngăn chặn hoàn toàn việc lưu trùng lặp một size hoặc một topping cho cùng một món.
-
-3. **Cơ chế Khóa Lạc Quan (Optimistic Locking) cho Tồn kho:**
-   - Trường `version` trong bảng `Product` được thiết kế để phục vụ **Task 10.3 (Sprint 3)**:
-     Khi nhiều khách đặt món đồng thời, cập nhật tồn kho dựa trên câu lệnh:
-     `UPDATE products SET stock = stock - qty, version = version + 1 WHERE id = :id AND version = :version AND stock >= qty`
-   - Tránh tình trạng over-selling mà không gây nghẽn database.
-
-4. **Chống thanh toán trùng lặp (Idempotency):**
-   - Trường `idempotencyKey` trong bảng `Payment` có chỉ mục `UNIQUE` bắt buộc, đáp ứng **Task 10.2 (Sprint 3)**.
-
----
-
-_Tài liệu được chuẩn bị bởi **M2** sẵn sàng bàn giao cho **M3** tiến hành viết file `schema.prisma` và khởi tạo migration đầu tiên (Sub-task 11.2)._
+1. **Snapshot giá trên `OrderItem` & `OrderItemTopping`:** Lưu `unitPrice`, `lineTotal`, `OrderItemTopping.price` tại thời điểm đặt hàng; đặt `Restrict` trên `productId` và `toppingId` để bảo toàn lịch sử đơn.
+2. **Optimistic Concurrency Control (`Product.version`):** Giữ kho lúc `POST /orders` bằng `UPDATE "Product" SET stock = stock - qty, version = version + 1 WHERE id = ? AND version = ? AND stock >= qty` (retry tối đa 3 lần).
+3. **Idempotency ở tầng DB:** `Order` dùng `@@unique([userId, idempotencyKey])`; `Payment` dùng `idempotencyKey String @id` kết hợp `requestHash` SHA-256.
+4. **Chống cộng điểm lặp không cần bảng phụ:** Lưu `Order.pointsEarned` và cập nhật có điều kiện `WHERE pointsEarned = 0` trong `LoyaltyService.award`.

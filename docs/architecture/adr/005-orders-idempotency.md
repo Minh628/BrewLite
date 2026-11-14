@@ -55,7 +55,8 @@ POST /orders  (header Idempotency-Key: optional)
 5. $transaction:
      create Order (idempotencyKey, subtotal, discount, promoCode, total)
      create OrderItem + OrderItemTopping
-     PromotionsService.consumeUsage(tx, promo)   // updateMany WHERE usedCount < usageLimit
+     StockService.reserve(tx, items)            // OCC: WHERE version = v AND stock >= qty
+     PromotionsService.consumeUsage(tx, promo)  // updateMany WHERE usedCount < usageLimit
 6. commit ──▶ 201 Created
 ```
 

@@ -80,11 +80,31 @@ describe('api client', () => {
     expect(init?.headers).not.toHaveProperty('Authorization');
   });
 
-  it('trả ApiError 401 kèm thông điệp từ server và xóa phiên', async () => {
-    useAuth.getState().setAuth('old-token', { id: 1, email: 'a@b.com' });
+  it('trả ApiError 401 với thông điệp sai tài khoản/mật khẩu khi login thất bại', async () => {
     mockFetch(401, { statusCode: 401, message: 'Invalid email or password' });
 
     await expect(login('a@b.com', 'sai-mat-khau')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      message: 'Tài khoản hoặc mật khẩu sai.',
+    });
+  });
+
+  it('trả ApiError 401 khi sai thông tin đăng nhập', async () => {
+    mockFetch(401, { statusCode: 401, message: 'Invalid email or password' });
+
+    await expect(login('a@b.com', 'sai-mat-khau')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      message: 'Tài khoản hoặc mật khẩu sai.',
+    });
+  });
+
+  it('trả ApiError 401 và xóa phiên khi request có token bị từ chối', async () => {
+    useAuth.getState().setAuth('old-token', { id: 1, email: 'a@b.com' });
+    mockFetch(401, { statusCode: 401, message: 'Unauthorized' });
+
+    await expect(getOrderById(1)).rejects.toMatchObject({
       name: 'ApiError',
       status: 401,
     });

@@ -52,15 +52,20 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
 
 ### 3.1. API (Render)
 
-| Biến             | Bắt buộc | Ví dụ production                                                                 | Ghi chú                                                                 |
-| ---------------- | :------: | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `DATABASE_URL`   |    ✔     | `postgresql://user:pass@ep-xxx.neon.tech/brewlite?sslmode=require&schema=public` | **Bắt buộc** `sslmode=require` với Neon                                 |
-| `JWT_SECRET`     |    ✔     | chuỗi ngẫu nhiên ≥ 32 ký tự                                                      | Sinh bằng `openssl rand -base64 48`; **không tái sử dụng** secret local |
-| `PORT`           |    ✔     | `3001`                                                                           | Render tự inject; giữ 3001 cho khớp healthcheck                         |
-| `CORS_ORIGIN`    |    ✔     | `https://brewlite.vercel.app`                                                    | Nhiều domain cách dấu phẩy; **không** dùng `*`                          |
-| `THROTTLE_TTL`   |    ○     | `60`                                                                             | Giây                                                                    |
-| `THROTTLE_LIMIT` |    ○     | `100`                                                                            | Request/phút                                                            |
-| `NODE_ENV`       |    ✔     | `production`                                                                     | Ẩn stack trace trong body lỗi 500                                       |
+| Biến              | Bắt buộc | Ví dụ production                                                                 | Ghi chú                                                                 |
+| ----------------- | :------: | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`    |    ✔     | `postgresql://user:pass@ep-xxx.neon.tech/brewlite?sslmode=require&schema=public` | **Bắt buộc** `sslmode=require` với Neon                                 |
+| `JWT_SECRET`      |    ✔     | chuỗi ngẫu nhiên ≥ 32 ký tự                                                      | Sinh bằng `openssl rand -base64 48`; **không tái sử dụng** secret local |
+| `PORT`            |    ✔     | `3001`                                                                           | Render tự inject; giữ 3001 cho khớp healthcheck                         |
+| `CORS_ORIGIN`     |    ✔     | `https://brewlite.vercel.app`                                                    | Nhiều domain cách dấu phẩy; **không** dùng `*`                          |
+| `THROTTLE_TTL`    |    ○     | `60`                                                                             | Giây (mặc định 60)                                                      |
+| `THROTTLE_LIMIT`  |    ○     | `100`                                                                            | Request/phút toàn cục (mặc định 100)                                    |
+| `NODE_ENV`        |    ✔     | `production`                                                                     | Ẩn stack trace lỗi 500; chặn `POST /payments/simulate`                  |
+| `BUILD_VERSION`   |    ○     | `1.0.0` hoặc `<commit-sha>`                                                      | Trả về ở trường `version` của `GET /health`                             |
+| `VNP_TMN_CODE`    |    ✔     | Mã merchant VNPay Sandbox                                                        | Lấy từ cổng dev VNPay; thiếu sẽ trả `503` khi gọi `vnpay/create-url`    |
+| `VNP_HASH_SECRET` |    ✔     | Secret HMAC-SHA512 VNPay Sandbox                                                 | **Secret — không commit**                                               |
+| `VNP_URL`         |    ○     | `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`                             | URL cổng thanh toán VNPay                                               |
+| `VNP_RETURN_URL`  |    ✔     | `https://brewlite.vercel.app/orders/vnpay-return`                                | URL redirect khách về FE sau khi thanh toán VNPay                       |
 
 ### 3.2. Web (Vercel)
 
@@ -120,20 +125,22 @@ Nguyên tắc:
 
 1. **Image bất biến:** không dùng tag `latest` cho production; luôn gắn `<commit-sha>` (+ `v1.0.0` nếu là release).
 2. **Migration an toàn:** `docker-entrypoint.sh` chạy `prisma migrate deploy` trước khi start — idempotent, không sinh migration mới.
-3. **Smoke test bắt buộc:** `GET /health` phải trả 200 trong 60 giây, nếu không → pipeline đỏ, giữ bản cũ.
+3. **Smoke test bắt buộc:** `GET /health` phải trả `200` trong tối đa **5 phút** (30 lần thử × 10 giây trong `.github/workflows/cd.yml`), nếu không → pipeline đỏ, giữ bản cũ.
 4. **Không deploy trực tiếp bằng tay** lên production ngoài pipeline (trừ khi rollback khẩn cấp có ghi chép).
 
 ---
 
 ## 6. Health check
 
-```
-GET /health  →  200
+```json
+GET /health  →  200 OK
 {
   "status": "ok",
   "timestamp": "2026-11-10T10:00:00.000Z",
   "uptime": 123.45,
-  "service": "brewlite-backend"
+  "service": "brewlite-backend",
+  "database": "connected",
+  "version": "1.0.0"
 }
 ```
 
@@ -143,7 +150,7 @@ GET /health  →  200
 | Render health check          | 30s            | Platform restart container                           |
 | CD smoke test                | sau mỗi deploy | Pipeline đỏ, cảnh báo rollback                       |
 
-> `GET /health` hiện **không** kiểm tra kết nối DB. Nếu cần phát hiện DB chết sớm, bổ sung `SELECT 1` qua Prisma (Task 5.2-c) — nhưng giữ endpoint phản hồi nhanh, không chặn khi DB chậm.
+> `GET /health` chạy `SELECT 1` qua Prisma (`backend/src/app.controller.ts`): khi DB mất kết nối, endpoint trả HTTP **503 Service Unavailable** với `status: "error"`, `database: "disconnected"`. Frontend cũng có rewrite `/health → ${NEXT_PUBLIC_API_URL}/health` trong `frontend/next.config.ts`.
 
 ---
 
